@@ -4,7 +4,7 @@ import platform
 import time
 from collections import deque
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 from typing import Optional
 import tkinter as tk
 
@@ -14,6 +14,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import FormatStrFormatter
 
 from sirdee.constants import DEFAULT_ARDUINO_PORT, HISTORY_SIZE, NUM_SENSORS, PLOT_MS, POLL_MS, SENSOR_COLORS
+from sirdee.reports import get_usb_export_path
 from sirdee.reports import export_csv as write_csv
 from sirdee.reports import export_pdf as write_pdf
 from sirdee.sensors import parse_sensor_line, sensor_state
@@ -536,30 +537,38 @@ class ArduinoMonitor:
             self.terminal.see(tk.END)
 
     def export_csv(self):
-        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV", "*.csv")])
-        if not path:
-            return
         enabled = [name for name, sensor in self.sensors.items() if sensor["enabled"]]
         if not enabled:
             messagebox.showwarning("CSV", "Activa al menos un sensor.")
             return
+        path = get_usb_export_path(".csv")
+        if path is None:
+            messagebox.showwarning(
+                "CSV",
+                "No se encontró exactamente una carpeta de memoria USB en /media/lab. No se guardó el archivo.",
+            )
+            return
         try:
-            write_csv(Path(path), self.sensors)
-            messagebox.showinfo("CSV", "Datos exportados correctamente.")
+            write_csv(path, self.sensors)
+            messagebox.showinfo("CSV", f"Datos guardados correctamente en:\n{path}")
         except OSError as exc:
             messagebox.showerror("CSV", str(exc))
 
     def export_pdf(self):
-        path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF", "*.pdf")])
-        if not path:
-            return
         enabled = [name for name, sensor in self.sensors.items() if sensor["all_values"]]
         if not enabled:
             messagebox.showwarning("PDF", "No hay datos grabados.")
             return
+        path = get_usb_export_path(".pdf")
+        if path is None:
+            messagebox.showwarning(
+                "PDF",
+                "No se encontró exactamente una carpeta de memoria USB en /media/lab. No se guardó el archivo.",
+            )
+            return
         try:
-            write_pdf(Path(path), self.figure, self.sensors)
-            messagebox.showinfo("PDF", "Reporte generado correctamente.")
+            write_pdf(path, self.figure, self.sensors)
+            messagebox.showinfo("PDF", f"Reporte guardado correctamente en:\n{path}")
         except Exception as exc:
             messagebox.showerror("PDF", str(exc))
 

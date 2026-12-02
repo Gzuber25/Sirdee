@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Mapping
 
@@ -14,11 +15,36 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from sirdee.constants import USB_EXPORT_ROOT
+
 
 def _field(sensor: object, name: str):
     if isinstance(sensor, Mapping):
         return sensor[name]
     return getattr(sensor, name)
+
+
+def get_usb_export_path(
+    extension: str,
+    root: str | Path = USB_EXPORT_ROOT,
+    now: datetime | None = None,
+) -> Path | None:
+    root_path = Path(root)
+    try:
+        folders = [path for path in root_path.iterdir() if path.is_dir()]
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+    if len(folders) != 1:
+        return None
+
+    timestamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    candidate = folders[0] / f"{timestamp}{extension}"
+    suffix = 1
+    while candidate.exists():
+        candidate = folders[0] / f"{timestamp} ({suffix}){extension}"
+        suffix += 1
+    return candidate
 
 
 def export_csv(path: str | Path, sensors: Mapping[str, object]) -> None:

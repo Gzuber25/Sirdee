@@ -1,9 +1,10 @@
 import csv
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
-from sirdee.reports import export_csv
+from sirdee.reports import export_csv, get_usb_export_path
 from sirdee.sensors import parse_sensor_line, sensor_state
 
 
@@ -25,6 +26,39 @@ class SensorParsingTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
+    def test_usb_export_path_requires_exactly_one_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            timestamp = datetime(2026, 12, 2, 14, 25, 30)
+            self.assertIsNone(get_usb_export_path(".csv", root / "missing"))
+
+            usb = root / "usb"
+            usb.mkdir()
+            path = get_usb_export_path(".csv", root, timestamp)
+            self.assertIsNotNone(path)
+            assert path is not None
+            self.assertEqual(path.parent, usb)
+            self.assertEqual(path.name, "2026-12-02_14-25-30.csv")
+
+            (root / "another").mkdir()
+            self.assertIsNone(get_usb_export_path(".csv", root))
+
+    def test_usb_export_path_adds_incrementing_suffix_for_collisions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            usb = root / "usb"
+            usb.mkdir()
+            timestamp_value = datetime(2026, 12, 2, 14, 25, 30)
+            timestamp = timestamp_value.strftime("%Y-%m-%d_%H-%M-%S")
+            (usb / f"{timestamp}.pdf").touch()
+            (usb / f"{timestamp} (1).pdf").touch()
+
+            path = get_usb_export_path(".pdf", root, timestamp_value)
+
+        self.assertIsNotNone(path)
+        assert path is not None
+        self.assertEqual(path.name, f"{timestamp} (2).pdf")
+
     def test_csv_export_uses_recorded_sensor_data(self):
         sensors = {
             "Pot1": {"enabled": True, "all_times": [0.0, 0.1], "all_values": [1.25, 2.5]},
