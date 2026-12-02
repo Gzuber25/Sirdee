@@ -5,6 +5,7 @@ import time
 from collections import deque
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from typing import Optional
 import tkinter as tk
 
 import customtkinter as ctk
@@ -12,7 +13,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 from matplotlib.ticker import FormatStrFormatter
 
-from sirdee.constants import HISTORY_SIZE, NUM_SENSORS, PLOT_MS, POLL_MS, SENSOR_COLORS
+from sirdee.constants import DEFAULT_ARDUINO_PORT, HISTORY_SIZE, NUM_SENSORS, PLOT_MS, POLL_MS, SENSOR_COLORS
 from sirdee.reports import export_csv as write_csv
 from sirdee.reports import export_pdf as write_pdf
 from sirdee.sensors import parse_sensor_line, sensor_state
@@ -38,6 +39,7 @@ class ArduinoMonitor:
                 pass
 
         self.serial = SerialReader()
+        self.auto_connect_failed = False
         self.recording = False
         self.paused = False
         self.start_time = time.time()
@@ -66,6 +68,13 @@ class ArduinoMonitor:
 
         self._build_custom_ui()
         self.refresh_ports()
+        if not self.connect(DEFAULT_ARDUINO_PORT, show_error=False):
+            self.refresh_ports()
+            self.auto_connect_failed = True
+            self.status_connection.configure(
+                text="● Selecciona un puerto Arduino",
+                text_color="#f39c12",
+            )
         self._poll_serial()
         self._update_plot()
         self._update_status()
@@ -265,14 +274,18 @@ class ArduinoMonitor:
         else:
             self.connect()
 
-    def connect(self):
-        port = self.port_combo.get()
+    def connect(self, port: Optional[str] = None, show_error: bool = True) -> bool:
+        port = self.port_combo.get() if port is None else port
         if not port or port == "--":
-            messagebox.showwarning("Puerto", "Selecciona un puerto serial.")
-            return
+            if show_error:
+                messagebox.showwarning("Puerto", "Selecciona un puerto serial.")
+            return False
         if not self.serial.connect(port):
-            messagebox.showerror("Conexion", f"No se pudo abrir {port}.")
-            return
+            if show_error:
+                messagebox.showerror("Conexion", f"No se pudo abrir {port}.")
+            return False
+        self.auto_connect_failed = False
+        self.port_combo.set(port)
         self.connect_button.configure(text="🔌 Desconectar", fg_color="#c0392b", hover_color="#e74c3c")
         self.start_monitor_button.configure(state="normal")
         self.record_button.configure(state="normal")
@@ -284,12 +297,14 @@ class ArduinoMonitor:
             name = f"Pot{number}"
             if self.sensors[name]["enabled"]:
                 self._send_sensor_commands(number, True)
+        return True
 
     def disconnect(self):
         for number in range(1, NUM_SENSORS + 1):
             if self.sensors[f"Pot{number}"]["enabled"]:
                 self._send_sensor_commands(number, False)
         self.serial.disconnect()
+        self.auto_connect_failed = False
         self.connect_button.configure(text="🔌 Conectar", fg_color="#2f6fad", hover_color="#3f82c1")
         self.start_monitor_button.configure(state="disabled")
         self.stop_monitor_button.configure(state="disabled")
@@ -397,7 +412,16 @@ class ArduinoMonitor:
 
     def _update_status(self):
         samples = sum(len(sensor["all_values"]) for sensor in self.sensors.values())
-        self.status_connection.configure(text=(f"● Conectado  |  Muestras: {samples:,}" if self.serial.connected and samples else ("● Conectado" if self.serial.connected else "● Desconectado")))
+        if self.serial.connected:
+            status_text = f"● Conectado  |  Muestras: {samples:,}" if samples else "● Conectado"
+            status_color = "#2ecc71"
+        elif self.auto_connect_failed:
+            status_text = "● Selecciona un puerto Arduino"
+            status_color = "#f39c12"
+        else:
+            status_text = "● Desconectado"
+            status_color = "#e74c3c"
+        self.status_connection.configure(text=status_text, text_color=status_color)
         minimum = None
         maximum = None
         for sensor in self.sensors.values():
